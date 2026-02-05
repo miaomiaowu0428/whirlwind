@@ -550,6 +550,61 @@ where
         .await
     }
 
+    /// Computes a new value for the specified key using an async closure.
+    ///
+    /// This is the async version of `compute`, allowing the closure to perform async operations.
+    /// The closure receives the current value associated with the key (or `None` if the key does not
+    /// exist) and returns a `Future` that resolves to an `Option<V>`.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use tokio::runtime::Runtime;
+    /// use std::sync::Arc;
+    /// use whirlwind::ShardMap;
+    ///
+    /// let rt = Runtime::new().unwrap();
+    /// let map = Arc::new(ShardMap::new());
+    ///
+    /// rt.block_on(async {
+    ///     // Insert a new key-value pair if absent.
+    ///     map.compute_async("foo", |current| async move {
+    ///         assert_eq!(current, None);
+    ///         Some("bar")
+    ///     })
+    ///     .await;
+    ///     assert_eq!(map.get(&"foo").await.unwrap().value(), &"bar");
+    /// });
+    /// ```
+    pub async fn compute_async<F, Fut>(&self, key: K, f: F)
+    where
+        F: FnOnce(Option<V>) -> Fut,
+        Fut: std::future::Future<Output = Option<V>>,
+    {
+        let (shard, hash) = self.shard(&key);
+        let mut writer = shard.write().await;
+        
+        let entry = writer.entry(
+            hash,
+            |(k, _)| k == &key,
+            |(k, _)| self.inner.hasher.hash_one(k),
+        );
+        
+        match entry {
+            Entry::Occupied(entry) => {
+                let ((_, value), vacant) = entry.remove();
+                if let Some(new_value) = f(Some(value)).await {
+                    vacant.insert((key, new_value));
+                }
+            }
+            Entry::Vacant(slot) => {
+                if let Some(value) = f(None).await {
+                    slot.insert((key, value));
+                }
+            }
+        }
+    }
+
     /// Inserts a value for the specified key if it is not already present.
     ///
     /// If the key does not exist, the provided closure is called to generate a value, which is then
