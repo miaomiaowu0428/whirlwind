@@ -23,7 +23,7 @@
 //! });
 //! ```
 //!
-use std::hash::{BuildHasher, Hash, RandomState};
+use std::hash::{BuildHasher, Hash};
 
 use crate::shard_map::ShardMap;
 
@@ -50,17 +50,17 @@ use crate::shard_map::ShardMap;
 /// });
 /// ```
 ///
-pub struct ShardSet<T, S = RandomState> {
+pub struct ShardSet<T, S = ahash::RandomState> {
     inner: ShardMap<T, (), S>,
 }
 
-impl<T: Eq + Hash + 'static> Default for ShardSet<T, RandomState> {
+impl<T: Eq + Hash + 'static> Default for ShardSet<T, ahash::RandomState> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<T: Eq + Hash + 'static> ShardSet<T, RandomState> {
+impl<T: Eq + Hash + 'static> ShardSet<T, ahash::RandomState> {
     pub fn new() -> Self {
         Self {
             inner: ShardMap::new(),

@@ -22,7 +22,7 @@ use crossbeam_utils::CachePadded;
 use futures::future::join_all;
 use hashbrown::hash_table::{Entry, Iter, IterMut};
 use std::{
-    hash::{BuildHasher, RandomState},
+    hash::BuildHasher,
     sync::{Arc, OnceLock},
 };
 
@@ -32,7 +32,7 @@ use crate::{
     shard::Shard,
 };
 
-struct Inner<K, V, S = RandomState> {
+struct Inner<K, V, S = ahash::RandomState> {
     shards: Box<[CachePadded<Shard<K, V>>]>,
     hasher: S,
     shift: usize,
@@ -72,7 +72,7 @@ impl<K, V, S> std::ops::DerefMut for Inner<K, V, S> {
 ///    assert_eq!(map.remove(&"foo").await, Some("bar"));
 /// });
 /// ```
-pub struct ShardMap<K, V, S = std::hash::RandomState> {
+pub struct ShardMap<K, V, S = ahash::RandomState> {
     inner: Arc<Inner<K, V, S>>,
 }
 
@@ -84,7 +84,7 @@ impl<K, V, H> Clone for ShardMap<K, V, H> {
     }
 }
 
-impl<K, V> Default for ShardMap<K, V, RandomState>
+impl<K, V> Default for ShardMap<K, V, ahash::RandomState>
 where
     K: Eq + std::hash::Hash + 'static,
     V: 'static,
@@ -105,7 +105,7 @@ fn shard_count() -> usize {
     *SHARD_COUNT.get_or_init(calculate_shard_count)
 }
 
-impl<K, V> ShardMap<K, V, RandomState>
+impl<K, V> ShardMap<K, V, ahash::RandomState>
 where
     K: Eq + std::hash::Hash + 'static,
     V: 'static,
@@ -117,17 +117,17 @@ where
 
     /// Creates a new `ShardMap` with the default hasher and `shards` shards.
     pub fn with_shards(shards: usize) -> Self {
-        Self::with_shards_and_hasher(shards, RandomState::new())
+        Self::with_shards_and_hasher(shards, ahash::RandomState::new())
     }
 
     /// Creates a new `ShardMap` with the default hasher and space for at least `cap` elements.
     pub fn with_capacity(capacity: usize) -> Self {
-        Self::with_capacity_and_hasher(capacity, RandomState::new())
+        Self::with_capacity_and_hasher(capacity, ahash::RandomState::new())
     }
 
     /// Creates a new `ShardMap` with the default hasher, `shards` shards, and space for at least `cap` elements.
     pub fn with_shards_and_capacity(shards: usize, cap: usize) -> Self {
-        Self::with_shards_and_capacity_and_hasher(shards, cap, RandomState::new())
+        Self::with_shards_and_capacity_and_hasher(shards, cap, ahash::RandomState::new())
     }
 }
 
@@ -583,13 +583,13 @@ where
     {
         let (shard, hash) = self.shard(&key);
         let mut writer = shard.write().await;
-        
+
         let entry = writer.entry(
             hash,
             |(k, _)| k == &key,
             |(k, _)| self.inner.hasher.hash_one(k),
         );
-        
+
         match entry {
             Entry::Occupied(entry) => {
                 let ((_, value), vacant) = entry.remove();
@@ -649,7 +649,6 @@ where
         inserted
     }
 
-    
     /// Returns an iterator over the key-value pairs in the map.
     ///
     /// **Warning**: This method acquires read locks on *all* shards of the map, which may block other operations
@@ -841,8 +840,6 @@ where
         self.iter_mut().await.map(|(_, v)| v)
     }
 }
-
-
 
 pub struct ShardIter<'a, K, V> {
     _guards: Vec<ShardReader<'a, K, V>>,
