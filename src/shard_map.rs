@@ -32,7 +32,7 @@ use crate::{
     shard::Shard,
 };
 
-struct Inner<K, V, S = ahash::RandomState> {
+struct Inner<K, V, S = foldhash::fast::RandomState> {
     shards: Box<[CachePadded<Shard<K, V>>]>,
     hasher: S,
     shift: usize,
@@ -72,7 +72,7 @@ impl<K, V, S> std::ops::DerefMut for Inner<K, V, S> {
 ///    assert_eq!(map.remove(&"foo").await, Some("bar"));
 /// });
 /// ```
-pub struct ShardMap<K, V, S = ahash::RandomState> {
+pub struct ShardMap<K, V, S = foldhash::fast::RandomState> {
     inner: Arc<Inner<K, V, S>>,
 }
 
@@ -84,7 +84,7 @@ impl<K, V, H> Clone for ShardMap<K, V, H> {
     }
 }
 
-impl<K, V> Default for ShardMap<K, V, ahash::RandomState>
+impl<K, V> Default for ShardMap<K, V, foldhash::fast::RandomState>
 where
     K: Eq + std::hash::Hash + 'static,
     V: 'static,
@@ -105,7 +105,7 @@ fn shard_count() -> usize {
     *SHARD_COUNT.get_or_init(calculate_shard_count)
 }
 
-impl<K, V> ShardMap<K, V, ahash::RandomState>
+impl<K, V> ShardMap<K, V, foldhash::fast::RandomState>
 where
     K: Eq + std::hash::Hash + 'static,
     V: 'static,
@@ -117,17 +117,17 @@ where
 
     /// Creates a new `ShardMap` with the default hasher and `shards` shards.
     pub fn with_shards(shards: usize) -> Self {
-        Self::with_shards_and_hasher(shards, ahash::RandomState::new())
+        Self::with_shards_and_hasher(shards, foldhash::fast::RandomState::default())
     }
 
     /// Creates a new `ShardMap` with the default hasher and space for at least `cap` elements.
     pub fn with_capacity(capacity: usize) -> Self {
-        Self::with_capacity_and_hasher(capacity, ahash::RandomState::new())
+        Self::with_capacity_and_hasher(capacity, foldhash::fast::RandomState::default())
     }
 
     /// Creates a new `ShardMap` with the default hasher, `shards` shards, and space for at least `cap` elements.
     pub fn with_shards_and_capacity(shards: usize, cap: usize) -> Self {
-        Self::with_shards_and_capacity_and_hasher(shards, cap, ahash::RandomState::new())
+        Self::with_shards_and_capacity_and_hasher(shards, cap, foldhash::fast::RandomState::default())
     }
 }
 
@@ -174,11 +174,7 @@ where
             .collect();
 
         Self {
-            inner: Arc::new(Inner {
-                shards,
-                shift,
-                hasher,
-            }),
+            inner: Arc::new(Inner { shards, shift, hasher }),
         }
     }
 
@@ -217,11 +213,7 @@ where
         let (shard, hash) = self.shard(&key);
         let mut writer = shard.write().await;
 
-        let (old, slot) = match writer.entry(
-            hash,
-            |(k, _)| k == &key,
-            |(k, _)| self.inner.hasher.hash_one(k),
-        ) {
+        let (old, slot) = match writer.entry(hash, |(k, _)| k == &key, |(k, _)| self.inner.hasher.hash_one(k)) {
             Entry::Occupied(entry) => {
                 let ((_, old), slot) = entry.remove();
                 (Some(old), slot)
@@ -488,11 +480,7 @@ where
     pub async fn with_entry<R>(&self, key: K, f: impl FnOnce(K, Entry<(K, V)>) -> R) -> R {
         let (shard, hash) = self.shard(&key);
         let mut writer = shard.write().await;
-        let entry = writer.entry(
-            hash,
-            |(k, _)| k == &key,
-            |(k, _)| self.inner.hasher.hash_one(k),
-        );
+        let entry = writer.entry(hash, |(k, _)| k == &key, |(k, _)| self.inner.hasher.hash_one(k));
         f(key, entry)
     }
 
@@ -584,11 +572,7 @@ where
         let (shard, hash) = self.shard(&key);
         let mut writer = shard.write().await;
 
-        let entry = writer.entry(
-            hash,
-            |(k, _)| k == &key,
-            |(k, _)| self.inner.hasher.hash_one(k),
-        );
+        let entry = writer.entry(hash, |(k, _)| k == &key, |(k, _)| self.inner.hasher.hash_one(k));
 
         match entry {
             Entry::Occupied(entry) => {
@@ -853,9 +837,7 @@ impl<'a, K, V> ShardIter<'a, K, V> {
         // The guards ensure the HashMaps remain valid for the lifetime of the iterator
         let iters: Vec<_> = guards
             .iter()
-            .map(|guard| unsafe {
-                std::mem::transmute::<Iter<'_, (K, V)>, Iter<'_, (K, V)>>(guard.iter())
-            })
+            .map(|guard| unsafe { std::mem::transmute::<Iter<'_, (K, V)>, Iter<'_, (K, V)>>(guard.iter()) })
             .collect();
 
         Self {
@@ -893,9 +875,7 @@ impl<'a, K, V> ShardIterMut<'a, K, V> {
         // The guards ensure the HashMaps remain valid for the lifetime of the iterator
         let iters: Vec<_> = guards
             .iter_mut()
-            .map(|guard| unsafe {
-                std::mem::transmute::<IterMut<'_, (K, V)>, IterMut<'_, (K, V)>>(guard.iter_mut())
-            })
+            .map(|guard| unsafe { std::mem::transmute::<IterMut<'_, (K, V)>, IterMut<'_, (K, V)>>(guard.iter_mut()) })
             .collect();
 
         Self {

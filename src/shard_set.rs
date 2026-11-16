@@ -50,21 +50,19 @@ use crate::shard_map::ShardMap;
 /// });
 /// ```
 ///
-pub struct ShardSet<T, S = ahash::RandomState> {
+pub struct ShardSet<T, S = foldhash::fast::RandomState> {
     inner: ShardMap<T, (), S>,
 }
 
-impl<T: Eq + Hash + 'static> Default for ShardSet<T, ahash::RandomState> {
+impl<T: Eq + Hash + 'static> Default for ShardSet<T, foldhash::fast::RandomState> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<T: Eq + Hash + 'static> ShardSet<T, ahash::RandomState> {
+impl<T: Eq + Hash + 'static> ShardSet<T, foldhash::fast::RandomState> {
     pub fn new() -> Self {
-        Self {
-            inner: ShardMap::new(),
-        }
+        Self { inner: ShardMap::new() }
     }
 
     pub fn new_with_shards(shards: usize) -> Self {

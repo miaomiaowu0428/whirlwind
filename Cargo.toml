@@ -16,7 +16,9 @@ crossbeam-utils = "0.8.21"
 hashbrown = { version = "0.15.5" }
 tokio = { version = "1.49.0", features = ["sync"] }
 futures = { version = "0.3.31", default-features = false, features = ["std"] }
-ahash = "0.8"
+# foldhash 0.1.5 is already pulled in transitively by hashbrown (default-hasher
+# feature), so this adds no new crate to the dependency tree.
+foldhash = "0.1.5"
 
 [dev-dependencies]
 tokio = { version = "1.49.0", features = ["full"] }
